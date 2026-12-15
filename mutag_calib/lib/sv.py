@@ -78,3 +78,59 @@ def get_sumcorrmass(sv, log=True):
         return sumcorrmass, logsumcorrmass
     else:
         return sumcorrmass
+
+
+# ----------------------------------------------------------------------------------------------
+# SVs matched to the soft-drop subjets (sfBDT inputs of arXiv:2510.10228).
+# These functions are NOT called by the workflows: the mu-tagged calibration has no requirement
+# on the SVs matched to the subjets and using them would change its selection.
+# ----------------------------------------------------------------------------------------------
+def _pairs(jet_quantity, sv_quantity):
+    '''Broadcast a (event, fatjet) and a (event, sv) array to (event, fatjet, sv).'''
+    return ak.unzip(ak.cartesian([jet_quantity, sv_quantity], nested=True))
+
+
+def sv_matched_to_subjets(fatjets, subjets, sv, radius=0.4):
+    '''Match one SV to each of the two soft-drop subjets of the AK8 jets.
+
+    Each SV is assigned to the closest of the two subjets, if within `radius` of it. When more SVs
+    are matched to the same subjet, the one with the highest pt is kept.
+
+    `fatjets` is the (event, fatjet) collection, `subjets` the (event, subjet) SubJet collection and
+    `sv` the (event, sv) SV collection. Returns two option-type (event, fatjet) arrays of SV records
+    (fields pt, eta, phi, mass, ntracks, dxySig, dR): the SV matched to the leading and to the
+    subleading (in pt) subjet, None when no SV is matched (or the subjet is missing).
+    '''
+    from .subjets import get_subjets
+
+    sj1, sj2 = get_subjets(fatjets, subjets)
+    dr = []
+    for sj in (sj1, sj2):
+        # A missing subjet is moved far away, so that no SV is matched to it
+        sj_eta, sv_eta = _pairs(ak.fill_none(sj.eta, 999.0), sv.eta)
+        sj_phi, sv_phi = _pairs(ak.fill_none(sj.phi, 0.0), sv.phi)
+        dphi = (sj_phi - sv_phi + np.pi) % (2 * np.pi) - np.pi
+        dr.append(np.sqrt((sj_eta - sv_eta) ** 2 + dphi**2))
+    dr1, dr2 = dr
+
+    fields = {f: _pairs(fatjets.pt, sv[f])[1] for f in ["pt", "eta", "phi", "mass", "ntracks", "dxySig"]}
+    matched = []
+    for dr_this, mask in ((dr1, (dr1 < radius) & (dr1 <= dr2)), (dr2, (dr2 < radius) & (dr2 < dr1))):
+        sv_sj = ak.zip({**fields, "dR": dr_this})[mask]
+        best = ak.argmax(sv_sj.pt, axis=2, keepdims=True)
+        matched.append(ak.firsts(sv_sj[best], axis=2))
+    return matched[0], matched[1]
+
+
+def get_sv_pt_matched_to_subjets(fatjets, subjets, sv, radius=0.4, fill_value=0.0):
+    '''pt of the SVs matched to the leading and subleading (in pt) soft-drop subjets of each AK8 jet.
+    Returns two (event, fatjet) arrays, with `fill_value` for the subjets without a matched SV.'''
+    sv1, sv2 = sv_matched_to_subjets(fatjets, subjets, sv, radius=radius)
+    return ak.fill_none(sv1.pt, fill_value), ak.fill_none(sv2.pt, fill_value)
+
+
+def get_ntracks_sv_matched_to_subjets(fatjets, subjets, sv, radius=0.4):
+    '''Total number of tracks associated with the two SVs matched to the soft-drop subjets of each
+    AK8 jet. A subjet without a matched SV contributes 0 tracks. Returns a (event, fatjet) array.'''
+    sv1, sv2 = sv_matched_to_subjets(fatjets, subjets, sv, radius=radius)
+    return ak.fill_none(sv1.ntracks, 0) + ak.fill_none(sv2.ntracks, 0)

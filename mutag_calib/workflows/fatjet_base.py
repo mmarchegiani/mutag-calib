@@ -6,6 +6,7 @@ from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.lib.jets import jet_selection
 
 from mutag_calib.lib.leptons import lepton_selection_noniso, get_ptrel
+from mutag_calib.lib.subjets import get_subjet_masses, get_tau_ratio
 from mutag_calib.lib.sv import get_corrmass, sv_matched_to_fatjet, get_sumcorrmass, get_sv1mass
 from mutag_calib.lib.muon_matching import muons_matched_to_fatjet, muon_matched_to_subjet
 
@@ -180,12 +181,13 @@ class fatjetBaseProcessor(BaseProcessorABC):
         #muon_matched_uniquely_to_subleading_subjet = muon_matched_to_subjet(self.events, pos=1, unique=True)
         #self.events["MuonGoodMatchedUniquelyToSubJet"] = ak.concatenate((muon_matched_uniquely_to_leading_subjet, muon_matched_uniquely_to_subleading_subjet), axis=2)
 
+        # Masses of the leading and subleading (in pt) soft-drop subjets, 0 for a missing subjet
+        subjet1_mass, subjet2_mass = get_subjet_masses(self.events.FatJetGood, self.events.SubJet)
         fatjet_fields = {
-            "tau21" : ak.where(
-                self.events.FatJetGood.tau1 > 0,
-                self.events.FatJetGood.tau2 / self.events.FatJetGood.tau1,
-                float("inf"),
-            ),
+            "tau21" : get_tau_ratio(self.events.FatJetGood, 2, 1),
+            "tau31" : get_tau_ratio(self.events.FatJetGood, 3, 1),
+            "subjet1_mass" : subjet1_mass,
+            "subjet2_mass" : subjet2_mass,
             #"nSubJet" : ak.count(events.FatJetGood.subjets.pt, axis=2),
             "nMuonGoodMatchedToFatJetGood" : ak.count(self.events["MuonGoodMatchedToFatJetGood"].pt, axis=2),
             # pTrel of the leading muon matched to the AK8 jet, -1 for a jet without matched muons.
