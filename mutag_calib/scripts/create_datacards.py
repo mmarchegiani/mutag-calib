@@ -597,7 +597,7 @@ def add_Madgraph_systematic_1d(histo_1d, cat, integral_eps=1e-6, ratio_source=No
             new_hist = Hist(
                 h_mu.axes["cat"],
                 new_vars_axis,
-                h_mu.axes["FatJetGood.logsumcorrSVmass"],
+                h_mu.axes[-1],  # fit variable axis (mSV, pTrel, ...)
                 storage=h_mu.storage_type()
             )
             for v in current_vars:
